@@ -2659,7 +2659,7 @@ function viewMonitor() {
   todo.forEach(o => { if (load[o.picker_email]) { load[o.picker_email].items += o.items; load[o.picker_email].count++; } });
   doneToday.forEach(o => { if (load[o.picker_email]) load[o.picker_email].done++; });
   const mx = Math.max.apply(null, Object.keys(load).map(k => load[k].items).concat([1]));
-  let h = (S.sys && S.sys.closed ? '<div class="duty brk" style="border-color:#7048e8;background:#f1ecff"><div><b>🌙 ระบบปิดแล้ว (ปิดอัตโนมัติ ' + esc(S.sys.closeTime) + ' น.)</b><div class="muted">ไม่มีการแจกออเดอร์</div></div>' + (isAdmin ? '<button class="gbtn" onclick="sysOpen()">▶ เปิดระบบ</button>' : '') + '</div>' : '') + '<div class="kpis">' +
+  let h = (S.me.role === 'viewer' ? guestPanel() : '') + (S.sys && S.sys.closed ? '<div class="duty brk" style="border-color:#7048e8;background:#f1ecff"><div><b>🌙 ระบบปิดแล้ว (ปิดอัตโนมัติ ' + esc(S.sys.closeTime) + ' น.)</b><div class="muted">ไม่มีการแจกออเดอร์</div></div>' + (isAdmin ? '<button class="gbtn" onclick="sysOpen()">▶ เปิดระบบ</button>' : '') + '</div>' : '') + '<div class="kpis">' +
     '<div class="k blue"><i class="ic">📦</i><b>' + todo.length + '</b><span>ออเดอร์รอจัด</span></div>' +
     '<div class="k purple"><i class="ic">🛒</i><b>' + todo.reduce((s, o) => s + o.items, 0) + '</b><span>รายการสินค้ารอจัด</span></div>' +
     '<div class="k ' + (waiting ? 'alert' : '') + '"><b>' + waiting + '</b><span>ไรเดอร์รอรับของ</span></div>' +
@@ -2685,7 +2685,6 @@ function viewMonitor() {
     const st = o.status === 'done' ? '<span class="chip ' + (pickMin(o) > slaMin ? 'red' : 'ok') + '">จัดเสร็จ ' + pickMin(o) + ' น.' + (pickMin(o) > slaMin ? ' ⏰เกิน' : '') + '</span>' : o.status === 'cancelled' ? '<span class="chip" style="background:#eceff3;color:#495057;font-weight:600">🚫 ยกเลิก</span>' : '<span class="chip warn">ไม่ปิดงาน (ส่งต่อไรเดอร์)</span> <button class="s" style="padding:2px 8px;font-size:12px" onclick="markCancel(\'' + o.id + '\')">🚫 เป็นยกเลิก</button>';
     return '<tr><td style="white-space:nowrap">' + fdt(o.done_at) + '</td><td style="white-space:nowrap"><b>' + esc(did(o)) + '</b></td><td>' + o.items + '</td><td>' + fmtB(o.status === 'cancelled' ? lossAmt(o) : o.amount) + '</td><td>' + esc(o.picker_name || '-') + '</td><td>' + st + shortTxt(o) + '</td></tr>';
   }) + '</div>';
-  if (S.me.role === 'viewer') h += guestPanel();   // Grab Express (viewer) สร้าง QR / อนุมัติผู้ช่วยด่วนได้
   return h;
 }
 
