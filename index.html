@@ -48,6 +48,7 @@ input,select{font:inherit;padding:7px 9px;border:1px solid var(--b);border-radiu
 .duty{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-radius:12px;padding:12px 16px;margin-bottom:12px;border:2px solid var(--ok);background:#eaf7f1}
 .duty.brk{border-color:var(--warn);background:#fff6e6}
 .duty b{font-size:16px}
+.cfm{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99999;display:flex;align-items:center;justify-content:center;padding:18px}.cfmb{background:#fff;border-radius:16px;padding:18px;max-width:380px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3)}.cfmt{font-size:16px;line-height:1.5;margin-bottom:16px;word-break:break-word}.cfmr{display:flex;gap:10px}.cfmr button{flex:1;padding:13px 10px;font-size:16px}
 .boards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px;align-items:start}
 @media(max-width:1000px){.boards{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:620px){.boards{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -2449,6 +2450,21 @@ function showLogin() {
   if (window.google && google.accounts) google.accounts.id.renderButton($('gbtn'), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'th' });
 }
 
+// กล่องยืนยันในหน้าเว็บ (แทน confirm() ของเบราว์เซอร์ ที่ในมือถือ/LINE/iOS ถูกบล็อกแล้วคืนค่า "ไม่" เงียบ ๆ ทำให้กดปิดงานไม่ได้)
+let modalOpen = false, touching = false;
+document.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+['touchend', 'touchcancel'].forEach(e => document.addEventListener(e, () => { setTimeout(() => { touching = false; }, 400); }, { passive: true }));
+function askConfirm(msg, okText, danger) {
+  return new Promise(res => {
+    modalOpen = true;
+    const d = document.createElement('div'); d.className = 'cfm';
+    d.innerHTML = '<div class="cfmb"><div class="cfmt">' + esc(msg).replace(/\n/g, '<br>') + '</div><div class="cfmr"><button class="s">ยกเลิก</button><button class="p' + (danger ? ' dr' : '') + '">' + esc(okText || 'ตกลง') + '</button></div></div>';
+    const bs = d.querySelectorAll('button'), close = v => { modalOpen = false; d.remove(); res(v); };
+    bs[0].onclick = () => close(false); bs[1].onclick = () => close(true);
+    d.addEventListener('click', e => { if (e.target === d) close(false); });
+    document.body.appendChild(d);
+  });
+}
 function poll() {
   if ((!token && !gtoken) || busy) return;
   busy = true;
@@ -2465,6 +2481,7 @@ function poll() {
     try { notifyNew(); } catch (e) {}
     const ae = document.activeElement;   // ถ้ากำลังพิมพ์/เลือกอยู่ ไม่วาดหน้าใหม่ทับ (กันข้อความหาย)
     if (ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && $('app').contains(ae)) return;
+    if (touching) return;   // กำลังแตะหน้าจอ: ไม่วาดทับ ไม่งั้นปุ่มที่กำลังกดหายไปก่อนปล่อยนิ้ว (มือถือกดไม่ติด) – รอบโพลถัดไปค่อยวาด
     render();
   }).catch(() => { busy = false; if (S) { S.offline = true; render(); } });
 }
@@ -2622,7 +2639,10 @@ function viewMyJobs() {
 }
 function cancelJob(id) {
   if (jobState[id]) return;
-  if (!confirm('⚠️ ยกเลิกออเดอร์ ' + id + ' ใช่ไหม?\n\nใช้เมื่อออเดอร์นี้ถูกยกเลิก (ลูกค้า/ร้านยกเลิก) ระบบจะบันทึกเป็น "ยกเลิก" ไม่นับเป็นงานที่จัดเสร็จ และยกเลิกกลับไม่ได้')) return;
+  askConfirm('⚠️ ยกเลิกออเดอร์ ' + id + ' ใช่ไหม?\n\nใช้เมื่อออเดอร์นี้ถูกยกเลิก (ลูกค้า/ร้านยกเลิก) ระบบจะบันทึกเป็น "ยกเลิก" ไม่นับเป็นงานที่จัดเสร็จ และยกเลิกกลับไม่ได้', '🚫 ยกเลิก Order', true).then(ok => { if (ok) doCancel(id); });
+}
+function doCancel(id) {
+  if (jobState[id]) return;
   jobState[id] = 'saving'; render();
   api('cancel', { id }).then(r => {
     delete jobState[id];
@@ -2635,7 +2655,10 @@ function cancelJob(id) {
 function doneJob(id) {
   if (jobState[id]) return;   // กันกดซ้ำ
   const oo = S.orders.find(x => x.id === id), n = oo ? itemsOf(oo).length : 0, ps = oo ? picksOf(oo) : [], no = ps.filter(x => x === '0').length, un = n - ps.filter(x => x === '1' || x === '0').length;
-  if (!confirm('ปิดงาน ' + id + ' (จัดเสร็จแล้ว) ใช่ไหม?' + (no ? '\n\n⚠️ มีสินค้าขาด ' + no + ' รายการ (จะบันทึกไว้ในประวัติ)' : '') + (n && un > 0 ? '\n⚠️ ยังไม่ได้ติ๊กครบ/ขาด อีก ' + un + ' รายการ' : ''))) return;
+  askConfirm('ปิดงาน ' + id + ' (จัดเสร็จแล้ว) ใช่ไหม?' + (no ? '\n\n⚠️ มีสินค้าขาด ' + no + ' รายการ (จะบันทึกไว้ในประวัติ)' : '') + (n && un > 0 ? '\n⚠️ ยังไม่ได้ติ๊กครบ/ขาด อีก ' + un + ' รายการ' : ''), '✅ ปิดงาน').then(ok => { if (ok) doDone(id); });
+}
+function doDone(id) {
+  if (jobState[id]) return;
   jobState[id] = 'saving'; render();
   api('done', { id }).then(r => {
     if (!r.ok) { delete jobState[id]; alert('ปิดงานไม่สำเร็จ: ' + r.error + ' – กดใหม่อีกครั้ง'); render(); return; }
