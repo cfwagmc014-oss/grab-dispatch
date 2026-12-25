@@ -2600,7 +2600,7 @@ function viewMy() {
 function myHistory() {   // ประวัติการจัดของตัวเองเท่านั้น (เซิร์ฟเวอร์ส่งมาเฉพาะออเดอร์ของคนนี้)
   const hr = histRange(), mine = S.orders.filter(o => o.picker_email === S.me.email && o.status !== 'todo' && o.done_at >= hr[0] && o.done_at < hr[1]).sort((a, b) => b.done_at - a.done_at);
   const sod = startOfDay(), td = S.orders.filter(o => o.picker_email === S.me.email && o.status === 'done' && o.done_at >= sod), all = mine.filter(o => o.status === 'done');
-  const on = td.filter(o => pickMin(o) <= slaMin).length, avg = td.length ? Math.round(td.reduce((s, o) => s + pickMin(o), 0) / td.length) : 0;
+  const on = td.filter(o => pickMin(o) <= slaMin).length, avg = avgMin(td);
   const fdt = ms => ms ? new Date(ms).toLocaleString('th-TH', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '-';
   return '<div class="card" style="margin-top:14px;border-left-color:#12b886"><h2>📜 ประวัติการจัดของฉัน' + histBar() + '</h2><div class="kpis">' +
     '<div class="k green"><i class="ic">✅</i><b>' + td.length + '</b><span>จัดเสร็จวันนี้</span></div>' +
@@ -2673,7 +2673,7 @@ function viewMonitor() {
   const isAdmin = S.me.role === 'admin', now = S.now, sod = startOfDay();
   const todo = S.orders.filter(o => o.status === 'todo');
   const doneToday = S.orders.filter(o => o.status === 'done' && o.done_at >= sod);
-  const avg = doneToday.length ? Math.round(doneToday.reduce((s, o) => s + (o.done_at - o.created_at), 0) / doneToday.length / 60000) : 0;
+  const avg = avgMin(doneToday), slowToday = slowN(doneToday);
   const oldest = todo.length ? mins(now - Math.min.apply(null, todo.map(o => o.created_at))) : 0;
   const waiting = todo.filter(o => o.rider === 'arrived').length;
   const unassigned = todo.filter(o => !o.picker_email).length;
@@ -2688,7 +2688,7 @@ function viewMonitor() {
     '<div class="k ' + (waiting ? 'alert' : '') + '"><b>' + waiting + '</b><span>ไรเดอร์รอรับของ</span></div>' +
     '<div class="k ' + (oldest >= 10 ? 'alert' : '') + '"><b>' + oldest + '</b><span>นาที – ออเดอร์รอนานสุด</span></div>' +
     '<div class="k green"><i class="ic">✅</i><b>' + doneToday.length + '</b><span>จัดเสร็จวันนี้</span></div>' +
-    '<div class="k teal"><i class="ic">⏱️</i><b>' + avg + '</b><span>นาที – เวลาเฉลี่ยต่อออเดอร์</span></div>' +
+    '<div class="k teal"><i class="ic">⏱️</i><b>' + avg + '</b><span>นาที – เวลาเฉลี่ยต่อออเดอร์' + (slowToday ? ' (ไม่รวมงานค้าง ' + slowToday + ' ใบ)' : '') + '</span></div>' +
     (unassigned ? '<div class="k alert"><b>' + unassigned + '</b><span>ยังไม่มีคนรับ (ไม่มีคนจัดออนไลน์?)</span></div>' : '') + '</div>';
   const cols = pickers.filter(p => p.active || load[p.key].count);
   const mine = p => todo.filter(o => o.picker_email === p.key).sort((a, b) => (b.rider === 'arrived') - (a.rider === 'arrived') || a.created_at - b.created_at);
@@ -2747,6 +2747,9 @@ const doneCls = o => { const m = elapsedMin(o); return m > slaMin ? 'dr' : m >= 
 const doneTxt = o => 'จัดเสร็จ ✓ · ' + elapsedMin(o) + ' น.';
 // เวลาหยิบ = เวลาที่ออเดอร์รอรวม (นับจากเข้าระบบ ถึงกดจัดเสร็จ) ย้ายงานระหว่างคนไม่รีเซ็ต – ตรงกับสีปุ่ม
 const pickMin = o => Math.max(0, Math.round((o.done_at - o.created_at) / 60000));
+const AVG_CAP = 120;   // งานที่ใช้เวลาเกินนี้ (นาที) ถือว่าค้าง/ผิดปกติ ไม่นำมาเฉลี่ย
+const avgMin = (arr) => { const ok = arr.filter(o => pickMin(o) <= AVG_CAP); return ok.length ? Math.round(ok.reduce((s, o) => s + pickMin(o), 0) / ok.length) : 0; };
+const slowN = (arr) => arr.filter(o => pickMin(o) > AVG_CAP).length;
 const COLORS = ['#D71920', '#0B7285', '#E8A317', '#5F3DC4', '#2B8A3E', '#C2255C', '#495057', '#1971C2'];
 let range = 'today';
 let slaMin = 15; try { slaMin = Number(localStorage.getItem('slaMin')) || 15; } catch (e) {}
@@ -2862,17 +2865,17 @@ function viewDash() {
   const { days, from, to, os } = rangeOrders();
   const done = os.filter(o => o.status === 'done'), closed = os.filter(o => o.status === 'closed'), cancelled = os.filter(o => o.status === 'cancelled'), todo = os.filter(o => o.status === 'todo');
   const items = done.reduce((s, o) => s + o.items, 0), money = done.reduce((s, o) => s + (o.amount || 0), 0);
-  const avg = done.length ? Math.round(done.reduce((s, o) => s + pickMin(o), 0) / done.length) : 0;
+  const avg = avgMin(done), slowD = slowN(done);
   const noAmt = os.filter(o => !o.amount).length;
   const onT = done.filter(o => pickMin(o) <= slaMin), ovT = done.filter(o => pickMin(o) > slaMin);
   const by = {};
-  const mk = o => { const k = o.picker_email || o.picker_name || '-'; return by[k] || (by[k] = { name: o.picker_name || o.picker_email || '-', n: 0, items: 0, money: 0, t: 0, on: 0, ov: 0, nc: 0 }); };
-  done.forEach(o => { const b = mk(o); b.n++; b.items += o.items; b.money += o.amount || 0; b.t += pickMin(o); if (pickMin(o) <= slaMin) b.on++; else b.ov++; });
+  const mk = o => { const k = o.picker_email || o.picker_name || '-'; return by[k] || (by[k] = { name: o.picker_name || o.picker_email || '-', n: 0, items: 0, money: 0, t: 0, tn: 0, on: 0, ov: 0, nc: 0 }); };
+  done.forEach(o => { const b = mk(o); b.n++; b.items += o.items; b.money += o.amount || 0; if (pickMin(o) <= AVG_CAP) { b.t += pickMin(o); b.tn++; } if (pickMin(o) <= slaMin) b.on++; else b.ov++; });
   closed.forEach(o => { mk(o).nc++; });
   const pctC = (a, n) => { if (!n) return '<span class="muted">-</span>'; const v = Math.round(a / n * 100); return '<span class="pct ' + (v >= 80 ? 'g' : v >= 50 ? 'a' : 'r') + '">' + v + '%</span>'; };
   const rows = Object.keys(by).map(k => by[k]).sort((a, b) => b.n - a.n || b.nc - a.nc);
-  const rowsD = rows.filter(r => r.n);
-  const mxT = Math.max.apply(null, rowsD.map(r => r.t / r.n).concat([1]));
+  const rowsD = rows.filter(r => r.tn);
+  const mxT = Math.max.apply(null, rowsD.map(r => r.t / r.tn).concat([1]));
   // ช่วงเวลาความหนาแน่น
   const hc = new Array(24).fill(0), dayHour = {};
   os.forEach(o => { const d = new Date(o.created_at), hr = d.getHours(), dk = d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); (dayHour[dk] = dayHour[dk] || new Array(24).fill(0))[hr]++; if (dayWin() ? (o.created_at >= from && o.created_at < to) : o.created_at >= startOfDay()) hc[hr]++; });   // กราฟแท่งด้านบน = วันปัจจุบันเสมอ
@@ -2893,7 +2896,7 @@ function viewDash() {
   h += '<div class="sec">⏱️ เรื่องเวลา</div><div class="kpis">' +
     '<div class="k teal"><i class="ic">⚡</i><b>' + onT.length + '</b><span>ปิดงานตามเวลา</span><small>≤ ' + slaMin + ' นาที' + pc(onT.length, done.length) + '</small></div>' +
     '<div class="k rose"><i class="ic">⏰</i><b>' + ovT.length + '</b><span>ปิดงานเกินเวลา</span><small>&gt; ' + slaMin + ' นาที' + pc(ovT.length, done.length) + '</small></div>' +
-    '<div class="k blue"><i class="ic">⏱️</i><b>' + avg + '</b><span>นาที – เวลาหยิบเฉลี่ย</span></div>' +
+    '<div class="k blue"><i class="ic">⏱️</i><b>' + avg + '</b><span>นาที – เวลาหยิบเฉลี่ย' + (slowD ? ' (ไม่รวมงานค้าง ' + slowD + ' ใบ)' : '') + '</span></div>' +
     '<div class="k amber"><i class="ic">🐢</i><b>' + maxMin + '</b><span>นาที – นานที่สุด</span></div></div>' +
     '<div class="sec">🛒 เรื่องสินค้า</div><div class="kpis">' +
     '<div class="k purple"><i class="ic">🛒</i><b>' + items.toLocaleString('th-TH') + '</b><span>สินค้าที่หยิบ (รายการ)</span></div>' +
@@ -2910,7 +2913,7 @@ function viewDash() {
   if (noAmt) h += '<div class="muted" style="margin:-6px 0 12px">* ' + noAmt + ' ออเดอร์ยังไม่มียอดเงิน (ระบบเริ่มเก็บยอดเงินตั้งแต่ตัวอ่านเวอร์ชัน 1.5)</div>';
   // ตารางสรุปรายคน (อยู่บนสุดเพื่อดูภาพรวมทันที)
   h += '<div class="card" style="border-left-color:#12b886"><h2>📋 สรุปรายคน (Picker) ' + (range === 'today' ? 'วันนี้' : dayWin() ? rangeLabel(days) : days + ' วัน') + '</h2><div style="overflow:auto"><table><tr><th>Picker</th><th>จัดเสร็จ</th><th>ตามเวลา</th><th>เกินเวลา</th><th>% ตามเวลา</th><th>ไม่ปิดงาน</th><th>สินค้า (รายการ)</th><th>ยอดเงิน</th><th>เวลาเฉลี่ย</th></tr>' +
-    (rows.length ? rows.map(r => '<tr><td><b>' + esc(r.name) + '</b></td><td>' + r.n + '</td><td style="color:#087f5b;font-weight:600">' + r.on + '</td><td style="color:#c92a2a;font-weight:600">' + r.ov + '</td><td>' + pctC(r.on, r.n) + '</td><td style="color:#d9480f">' + r.nc + '</td><td>' + r.items + '</td><td>' + fmtB(r.money) + '</td><td>' + (r.n ? Math.round(r.t / r.n) + ' นาที' : '-') + '</td></tr>').join('') +
+    (rows.length ? rows.map(r => '<tr><td><b>' + esc(r.name) + '</b></td><td>' + r.n + '</td><td style="color:#087f5b;font-weight:600">' + r.on + '</td><td style="color:#c92a2a;font-weight:600">' + r.ov + '</td><td>' + pctC(r.on, r.n) + '</td><td style="color:#d9480f">' + r.nc + '</td><td>' + r.items + '</td><td>' + fmtB(r.money) + '</td><td>' + (r.tn ? Math.round(r.t / r.tn) + ' นาที' : '-') + '</td></tr>').join('') +
       '<tr style="font-weight:700;background:#f3f6ff"><td>รวม</td><td>' + done.length + '</td><td>' + onT.length + '</td><td>' + ovT.length + '</td><td>' + pctC(onT.length, done.length) + '</td><td>' + closed.length + '</td><td>' + items + '</td><td>' + fmtB(money) + '</td><td>' + avg + ' นาที</td></tr>' : '<tr><td colspan="9" class="muted">ยังไม่มีข้อมูล</td></tr>') + '</table></div></div>';
   // donut + ตาราง
   let off = 0;
@@ -2918,7 +2921,7 @@ function viewDash() {
   const donut = done.length ? '<div class="donut"><svg viewBox="0 0 42 42"><g transform="rotate(-90 21 21)">' + seg + '</g><text x="21" y="20.5" text-anchor="middle" font-size="7" font-weight="700" fill="#1d2230">' + done.length + '</text><text x="21" y="26.5" text-anchor="middle" font-size="3.4" fill="#6a7280">ออเดอร์</text></svg><div class="lg">' +
     rowsD.map((r, i) => '<div><i style="background:' + COLORS[i % COLORS.length] + '"></i>' + esc(r.name) + ' · ' + r.n + ' (' + Math.round(r.n / done.length * 100) + '%)</div>').join('') + '</div></div>' : '<div class="muted">ยังไม่มีออเดอร์ที่จัดเสร็จในช่วงนี้</div>';
   h += '<div class="g2"><div class="card"><h2>สัดส่วนออเดอร์ที่จัดเสร็จ รายคน</h2>' + donut + '</div>' +
-    '<div class="card"><h2>เวลาหยิบเฉลี่ยต่อออเดอร์ รายคน</h2>' + (rowsD.length ? rowsD.map((r, i) => { const t = Math.round(r.t / r.n); return '<div class="hbar"><span>' + esc(r.name) + '</span><div class="bar"><i style="width:' + Math.round(r.t / r.n / mxT * 100) + '%;background:' + COLORS[i % COLORS.length] + '"></i></div><b>' + t + ' นาที</b></div>'; }).join('') + '<div class="muted" style="margin-top:6px">นับจากเวลาที่ได้รับมอบหมายถึงเวลาที่กดจัดเสร็จ</div>' : '<div class="muted">ยังไม่มีข้อมูล</div>') + '</div></div>';
+    '<div class="card"><h2>เวลาหยิบเฉลี่ยต่อออเดอร์ รายคน</h2>' + (rowsD.length ? rowsD.map((r, i) => { const t = Math.round(r.t / r.tn); return '<div class="hbar"><span>' + esc(r.name) + '</span><div class="bar"><i style="width:' + Math.round(r.t / r.tn / mxT * 100) + '%;background:' + COLORS[i % COLORS.length] + '"></i></div><b>' + t + ' นาที</b></div>'; }).join('') + '<div class="muted" style="margin-top:6px">นับจากเวลาที่ได้รับมอบหมายถึงเวลาที่กดจัดเสร็จ</div>' : '<div class="muted">ยังไม่มีข้อมูล</div>') + '</div></div>';
   // ความหนาแน่น
   h += '<div class="card"><h2>ความหนาแน่นของออเดอร์ตามช่วงเวลา – วันนี้ (' + new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) + ')</h2>' + (mxH > 1 || hc.some(n => n) ? '<div class="muted" style="margin-bottom:8px">วันนี้ออเดอร์เข้าหนาแน่นสุดช่วง <b style="color:var(--red)">' + pad(peak) + ':00–' + pad(peak + 1) + ':00 น.</b> (' + mxH + ' ออเดอร์)</div>' : '<div class="muted" style="margin-bottom:8px">วันนี้ยังไม่มีออเดอร์เข้า</div>') +
     '<div class="hours">' + hc.slice(h0, h1 + 1).map((n, i) => '<div class="' + (h0 + i === peak && n ? 'pk' : '') + '" style="height:' + Math.max(n ? 4 : 1, Math.round(n / mxH * 100)) + '%" title="' + pad(h0 + i) + ':00 – ' + n + ' ออเดอร์"></div>').join('') + '</div>' +
